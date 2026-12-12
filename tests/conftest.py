@@ -17,3 +17,8 @@ for mod_name in [
     "homeassistant.helpers.update_coordinator",
 ]:
     sys.modules[mod_name] = MagicMock()
+
+# Raised and asserted on by the tests, so it must be a real exception class.
+_exceptions = MagicMock()
+_exceptions.HomeAssistantError = type("HomeAssistantError", (Exception,), {})
+sys.modules["homeassistant.exceptions"] = _exceptions

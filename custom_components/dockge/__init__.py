@@ -13,6 +13,7 @@ from homeassistant.helpers.device_registry import DeviceEntry
 
 from .const import DOMAIN
 from .coordinator import DockgeCoordinator
+from .operations import UPDATE_TIMEOUT, stack_operation
 from .stacks import active_device_identifiers, stack_device_identifier
 
 _LOGGER = logging.getLogger(__name__)
@@ -62,12 +63,14 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
         stack_name = call.data["stack_name"]
         endpoint = _resolve_endpoint(call.data.get("agent", ""))
         endpoint_param = f"?endpoint={endpoint}" if endpoint else ""
-        coordinator.mark_busy(endpoint, stack_name)
-        await asyncio.sleep(0.1)  # Let event loop propagate busy state to frontend
+        timeout = UPDATE_TIMEOUT if action_path == "update" else 300
         try:
-            await coordinator.api_call("POST", f"/api/stacks/{stack_name}/{action_path}{endpoint_param}", timeout=300)
+            with stack_operation(coordinator, [(endpoint, stack_name)]):
+                await asyncio.sleep(0.1)  # Let event loop propagate busy state to frontend
+                await coordinator.api_call(
+                    "POST", f"/api/stacks/{stack_name}/{action_path}{endpoint_param}", timeout=timeout
+                )
         finally:
-            coordinator.mark_done(endpoint, stack_name)
             await coordinator.async_request_refresh()
             coordinator.start_refresh_burst()
 
@@ -97,14 +100,14 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
         for stack in stacks:
             ep = stack.get("endpoint", "")
             if endpoint == "" or ep == endpoint:
-                coordinator.mark_busy(ep, stack["name"])
                 busy_keys.append((ep, stack["name"]))
-        await asyncio.sleep(0.1)  # Let event loop propagate busy state to frontend
         try:
-            await coordinator.api_call("POST", f"/api/update-all{endpoint_param}")
+            with stack_operation(coordinator, busy_keys):
+                await asyncio.sleep(0.1)  # Let event loop propagate busy state to frontend
+                await coordinator.api_call(
+                    "POST", f"/api/update-all{endpoint_param}", timeout=UPDATE_TIMEOUT
+                )
         finally:
-            for ep, name in busy_keys:
-                coordinator.mark_done(ep, name)
             await coordinator.async_request_refresh()
             coordinator.start_refresh_burst()
 
