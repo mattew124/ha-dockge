@@ -140,6 +140,10 @@ class DockgeCoordinator(DataUpdateCoordinator):
                         return await resp.json()
                     except (aiohttp.ContentTypeError, ValueError):
                         return None
+        except TimeoutError as err:
+            raise UpdateFailed(
+                f"Dockge did not answer within {timeout} s. The operation may still be running."
+            ) from err
         except aiohttp.ClientError as err:
             raise UpdateFailed(f"Dockge API call failed: {err}") from err
 
